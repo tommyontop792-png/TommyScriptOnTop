@@ -1,436 +1,666 @@
--- ==========================================
--- CONFIGURACIÓN DEL LOADER (MODIFICABLE)
--- ==========================================
-local FARM_URL   = "https://raw.githubusercontent.com/tommyontop792-png/TommyScriptOnTop/refs/heads/main/Farm%20Inf%20Scrolls%20.lua"
-local KAITUN_URL = "https://raw.githubusercontent.com/tommyontop792-png/TommyScriptOnTop/refs/heads/main/Kaitun%20Levi%20Inf%20Scrolls" -- CAMBIA ESTE LINK por el de tu Kaitun
-local Pvp_URL  = "https://raw.githubusercontent.com/tommyontop792-png/TommyScriptOnTop/refs/heads/main/Script%20pvp.lua" -- PEGA AQUI EL LINK del nuevo script (vacío = sigue "In progress")
+-- Tommy Inf Range + Gravity Insta TP (Electric Claw)
+-- Basado en: Message 2 (DH Z Inf Range) + Tommy Inf
 
--- Descarga y ejecuta un script remoto avisando si falla
-local function RunRemote(name, url)
-    local okGet, source = pcall(function()
-        return game:HttpGet(url)
-    end)
-    if not okGet or type(source) ~= "string" or source == "" then
-        warn("[Inf Scrolls] No se pudo descargar " .. name .. ": " .. tostring(source))
-        return
-    end
-    local fn, compileErr = loadstring(source)
-    if not fn then
-        warn("[Inf Scrolls] Error de sintaxis en " .. name .. ": " .. tostring(compileErr))
-        return
-    end
-    local okRun, runErr = pcall(fn)
-    if not okRun then
-        warn("[Inf Scrolls] Error al ejecutar " .. name .. ": " .. tostring(runErr))
-    end
-end
-
-getgenv().LoaderConfig = {
-    HubName = "Inf Scrolls",
-    GameName = "Blox Fruits",
-
-    Scripts = {
-        {
-            Name = "Farm",
-            Desc = "Leveling & all-in-one",
-            Action = function(lang)
-                getgenv().Language = lang
-                RunRemote("Farm", FARM_URL)
-            end
-        },
-        {
-            Name = "Kaitun Levis",
-            Desc = "Auto Levis",
-            Action = function(lang)
-                getgenv().Language = lang
-                RunRemote("Kaitun Levis", KAITUN_URL)
-            end
-        },
-        {
-            Name = "Pvp Script ",
-            Desc = (NUEVO_URL == "HvH") and "In progress" or "Ready",
-            InProgress = (NUEVO_URL == ""),
-            Action = function(lang)
-                getgenv().Language = lang
-                RunRemote("Pvp Script", PVP_URL)
-            end
-        }
-    }
+-- ===== CONFIG =====
+local CONFIG = {
+    MenuKey = Enum.KeyCode.G,
+    ReturnPos = nil,
+    EscapeRange = 2000,
+    SpotGap = 100000,
 }
 
--- ==========================================
--- SERVICIOS Y CREACIÓN DE LA GUI
--- ==========================================
+-- ===== SERVICES =====
+if not game:IsLoaded() then game.Loaded:Wait() end
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
-local LocalPlayer = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
-if CoreGui:FindFirstChild("InfScrolls_ScriptLoader") then
-    CoreGui.InfScrolls_ScriptLoader:Destroy()
+-- ===== STATE =====
+local GRAVITY = "Gravity-Gravity"
+local CLAW = "Electric Claw"
+local CAFE = Vector3.new(-342.9, 73.3, 297.4)
+local CAST_TIME, SETTLE_TIME = 1.2, 2
+
+local genv = getgenv and getgenv() or _G
+if genv.__GZRepro then genv.__GZRepro() end
+while not Players.LocalPlayer do task.wait() end
+local player = Players.LocalPlayer
+local conns, collideSaved, recent = {}, {}, {}
+local running, busy, moving = false, false, false
+local goingBack, wantBack = false, false
+local phase
+local notice, noticeUntil = "", 0
+local pinConn, float
+local home, aimSelf, dropAt
+local aimUntil = 0
+local castAt
+local refresh, goBack
+
+-- ===== UTILITIES =====
+local function notify(text)
+    notice, noticeUntil = text, os.clock() + 3
 end
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "InfScrolls_ScriptLoader"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-pcall(function() ScreenGui.Parent = CoreGui end)
-if not ScreenGui.Parent then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-local function Round(obj, radius, strokeColor, strokeThick)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 10)
-    c.Parent = obj
-    if strokeColor then
-        local s = Instance.new("UIStroke")
-        s.Color = strokeColor
-        s.Thickness = strokeThick or 1
-        s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        s.Parent = obj
-    end
-end
-
--- Paleta oscura
-local C = {
-    Bg        = Color3.fromRGB(16, 17, 22),
-    CardSel   = Color3.fromRGB(36, 38, 46),
-    StrokeSel = Color3.fromRGB(68, 71, 84),
-    InputBg   = Color3.fromRGB(10, 11, 15),
-    LangBg    = Color3.fromRGB(12, 13, 18),
-    LangSel   = Color3.fromRGB(48, 50, 58),
-    Discord   = Color3.fromRGB(88, 101, 242),
-    White     = Color3.fromRGB(245, 246, 250),
-    Gray      = Color3.fromRGB(142, 146, 160),
-    DarkText  = Color3.fromRGB(15, 16, 20)
-}
-
--- Ventana principal
-local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 355, 0, 366)
-Main.Position = UDim2.new(0.5, 0, 0.5, 0)
-Main.AnchorPoint = Vector2.new(0.5, 0.5)
-Main.BackgroundColor3 = C.Bg
-Main.ClipsDescendants = true
-Main.Active = true
-Main.Draggable = true
-Main.Parent = ScreenGui
-Round(Main, 16, Color3.fromRGB(42, 44, 54), 1.2)
-
--- Escala automática para pantallas móviles pequeñas
-local UIScale = Instance.new("UIScale")
-local cam = workspace.CurrentCamera
-if cam and cam.ViewportSize.Y < 430 then
-    UIScale.Scale = math.clamp(cam.ViewportSize.Y / 430, 0.55, 1)
-end
-UIScale.Parent = Main
-
--- ==========================================
--- BANNER SUPERIOR (LOGO + BOTÓN CERRAR)
--- ==========================================
-local Banner = Instance.new("Frame")
-Banner.Size = UDim2.new(1, -24, 0, 74)
-Banner.Position = UDim2.new(0, 12, 0, 12)
-Banner.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-Banner.Parent = Main
-Round(Banner, 12, Color3.fromRGB(48, 52, 66), 1)
-
-local BannerGrad = Instance.new("UIGradient")
-BannerGrad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 13, 18)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(52, 56, 68)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 13, 18))
-})
-BannerGrad.Rotation = 15
-BannerGrad.Parent = Banner
-
-local Logo = Instance.new("TextLabel")
-Logo.Size = UDim2.new(1, 0, 1, 0)
-Logo.BackgroundTransparency = 1
-Logo.Text = getgenv().LoaderConfig.HubName
-Logo.TextColor3 = C.White
-Logo.Font = Enum.Font.GothamBlack
-Logo.TextSize = 32
-Logo.Parent = Banner
-
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 24, 0, 24)
-CloseBtn.Position = UDim2.new(1, -32, 0, 8)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
-CloseBtn.BackgroundTransparency = 0.25
-CloseBtn.Text = "×"
-CloseBtn.TextColor3 = C.White
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 15
-CloseBtn.Parent = Banner
-Round(CloseBtn, 12, Color3.fromRGB(70, 74, 88), 1)
-
-CloseBtn.MouseButton1Click:Connect(function()
-    ScreenGui:Destroy()
-end)
-
--- ==========================================
--- TABS (Scripts / Progress)
--- ==========================================
-local ScriptsPage = Instance.new("Frame")
-ScriptsPage.Size = UDim2.new(1, 0, 1, 0)
-ScriptsPage.BackgroundTransparency = 1
-ScriptsPage.Parent = Main
-
-local ProgressPage = Instance.new("Frame")
-ProgressPage.Size = UDim2.new(1, 0, 1, 0)
-ProgressPage.BackgroundTransparency = 1
-ProgressPage.Visible = false
-ProgressPage.Parent = Main
-
-local TabBar = Instance.new("Frame")
-TabBar.Size = UDim2.new(1, -24, 0, 28)
-TabBar.Position = UDim2.new(0, 12, 0, 94)
-TabBar.BackgroundColor3 = C.LangBg
-TabBar.Parent = Main
-Round(TabBar, 9, Color3.fromRGB(32, 34, 42), 1)
-
-local TabLayout = Instance.new("UIListLayout")
-TabLayout.FillDirection = Enum.FillDirection.Horizontal
-TabLayout.Padding = UDim.new(0, 4)
-TabLayout.Parent = TabBar
-local TabPad = Instance.new("UIPadding")
-TabPad.PaddingTop, TabPad.PaddingBottom = UDim.new(0, 3), UDim.new(0, 3)
-TabPad.PaddingLeft, TabPad.PaddingRight = UDim.new(0, 3), UDim.new(0, 3)
-TabPad.Parent = TabBar
-
-local tabButtons = {}
-local function ShowTab(name)
-    ScriptsPage.Visible = (name == "Scripts")
-    ProgressPage.Visible = (name == "Progress")
-    for k, b in pairs(tabButtons) do
-        local active = (k == name)
-        b.BackgroundTransparency = active and 0 or 1
-        b.TextColor3 = active and C.White or C.Gray
-    end
-end
-for _, name in ipairs({ "Scripts", "Progress" }) do
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0.5, -2, 1, 0)
-    b.BackgroundColor3 = C.LangSel
-    b.Text = name
-    b.Font = Enum.Font.GothamSemibold
-    b.TextSize = 11
-    b.Parent = TabBar
-    Round(b, 7)
-    tabButtons[name] = b
-    b.MouseButton1Click:Connect(function() ShowTab(name) end)
-end
-ShowTab("Scripts")
-
--- ==========================================
--- SELECTOR DE SCRIPT
--- ==========================================
-local SelHeader = Instance.new("TextLabel")
-SelHeader.Size = UDim2.new(0.5, 0, 0, 18)
-SelHeader.Position = UDim2.new(0, 18, 0, 132)
-SelHeader.BackgroundTransparency = 1
-SelHeader.Text = "Select script"
-SelHeader.TextColor3 = C.Gray
-SelHeader.Font = Enum.Font.GothamMedium
-SelHeader.TextSize = 11
-SelHeader.TextXAlignment = Enum.TextXAlignment.Left
-SelHeader.Parent = ScriptsPage
-
-local GameHeader = Instance.new("TextLabel")
-GameHeader.Size = UDim2.new(0.5, -18, 0, 18)
-GameHeader.Position = UDim2.new(0.5, 0, 0, 132)
-GameHeader.BackgroundTransparency = 1
-GameHeader.Text = getgenv().LoaderConfig.GameName
-GameHeader.TextColor3 = C.Gray
-GameHeader.Font = Enum.Font.GothamMedium
-GameHeader.TextSize = 11
-GameHeader.TextXAlignment = Enum.TextXAlignment.Right
-GameHeader.Parent = ScriptsPage
-
-local ScriptList = Instance.new("ScrollingFrame")
-ScriptList.Size = UDim2.new(1, -24, 0, 148)
-ScriptList.Position = UDim2.new(0, 12, 0, 154)
-ScriptList.BackgroundTransparency = 1
-ScriptList.ScrollBarThickness = 2
-ScriptList.ScrollBarImageColor3 = C.StrokeSel
-ScriptList.BorderSizePixel = 0
-ScriptList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-ScriptList.CanvasSize = UDim2.new(0, 0, 0, 0)
-ScriptList.Parent = ScriptsPage
-
-local ListLayout = Instance.new("UIListLayout")
-ListLayout.Padding = UDim.new(0, 4)
-ListLayout.Parent = ScriptList
-
-local selectedIndex = 1
-local scriptButtons = {}
-
-local function RefreshScripts()
-    for i, item in ipairs(scriptButtons) do
-        local isSel = (i == selectedIndex)
-        TweenService:Create(item.Btn, TweenInfo.new(0.15), {
-            BackgroundColor3 = isSel and C.CardSel or C.Bg,
-            BackgroundTransparency = isSel and 0 or 1
-        }):Play()
-        item.Stroke.Enabled = isSel
-        item.Dot.Visible = isSel
-    end
-end
-
-for i, sc in ipairs(getgenv().LoaderConfig.Scripts) do
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -4, 0, 44)
-    btn.BackgroundColor3 = C.CardSel
-    btn.BackgroundTransparency = (i == 1) and 0 or 1
-    btn.Text = ""
-    btn.AutoButtonColor = false
-    btn.Parent = ScriptList
-    Round(btn, 10)
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = C.StrokeSel
-    stroke.Thickness = 1
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Enabled = (i == 1)
-    stroke.Parent = btn
-
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -42, 0, 18)
-    title.Position = UDim2.new(0, 14, 0, 6)
-    title.BackgroundTransparency = 1
-    title.Text = sc.Name
-    title.TextColor3 = C.White
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 13
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = btn
-
-    local desc = Instance.new("TextLabel")
-    desc.Size = UDim2.new(1, -42, 0, 14)
-    desc.Position = UDim2.new(0, 14, 0, 23)
-    desc.BackgroundTransparency = 1
-    desc.Text = sc.Desc
-    desc.TextColor3 = C.Gray
-    desc.Font = Enum.Font.Gotham
-    desc.TextSize = 11
-    desc.TextXAlignment = Enum.TextXAlignment.Left
-    desc.Parent = btn
-
-    local dot = Instance.new("Frame")
-    dot.Size = UDim2.new(0, 7, 0, 7)
-    dot.Position = UDim2.new(1, -20, 0.5, 0)
-    dot.AnchorPoint = Vector2.new(0.5, 0.5)
-    dot.BackgroundColor3 = C.White
-    dot.Visible = (i == 1)
-    dot.Parent = btn
-    Round(dot, 4)
-
-    table.insert(scriptButtons, { Btn = btn, Stroke = stroke, Dot = dot })
-
-    btn.MouseButton1Click:Connect(function()
-        selectedIndex = i
-        RefreshScripts()
+local function connect(signal, fn)
+    local conn = signal:Connect(function(...)
+        local ok, err = pcall(fn, ...)
+        if not ok then warn("[Tommy Inf] " .. tostring(err)) end
     end)
+    conns[#conns + 1] = conn
+    return conn
 end
-
--- ==========================================
--- PROGRESS (datos del jugador y de la sesion)
--- ==========================================
-local ProgressBox = Instance.new("Frame")
-ProgressBox.Size = UDim2.new(1, -24, 0, 214)
-ProgressBox.Position = UDim2.new(0, 12, 0, 132)
-ProgressBox.BackgroundColor3 = C.InputBg
-ProgressBox.Parent = ProgressPage
-Round(ProgressBox, 10, Color3.fromRGB(45, 48, 60), 1)
-
-local ProgressLabel = Instance.new("TextLabel")
-ProgressLabel.Size = UDim2.new(1, -24, 1, -20)
-ProgressLabel.Position = UDim2.new(0, 12, 0, 10)
-ProgressLabel.BackgroundTransparency = 1
-ProgressLabel.TextColor3 = C.White
-ProgressLabel.Font = Enum.Font.GothamMedium
-ProgressLabel.TextSize = 12
-ProgressLabel.TextXAlignment = Enum.TextXAlignment.Left
-ProgressLabel.TextYAlignment = Enum.TextYAlignment.Top
-ProgressLabel.Text = "..."
-ProgressLabel.Parent = ProgressBox
-
-local ProgressStart = os.time()
-local ProgressBase = nil
-local RunningName = "ninguno"
-
-local function DataValue(name)
-    local ok, v = pcall(function()
-        return LocalPlayer.Data[name].Value
+local function myParts()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hum and hrp and hum.Health > 0 then return char, hum, hrp end
+end
+local function findTool(name)
+    local char, backpack = player.Character, player:FindFirstChildOfClass("Backpack")
+    local exact = char and char:FindFirstChild(name) or backpack and backpack:FindFirstChild(name)
+    if exact then return exact end
+    local want = name:lower():gsub("%s+", "")
+    for _, container in ipairs({ char, backpack }) do
+        for _, item in ipairs(container and container:GetChildren() or {}) do
+            if item:IsA("Tool") and item.Name:lower():gsub("%s+", ""):find(want, 1, true) then
+                return item
+            end
+        end
+    end
+end
+local function equip(name)
+    local char, hum = myParts()
+    local tool = findTool(name)
+    if not char or not tool then return false end
+    if tool.Parent ~= char then pcall(function() hum:EquipTool(tool) end) end
+    return tool.Parent == char
+end
+local function tapKey(key, hold)
+    local ok = pcall(function()
+        VirtualInputManager:SendKeyEvent(true, key, false, game)
+        if hold then task.wait(hold) end
+        VirtualInputManager:SendKeyEvent(false, key, false, game)
     end)
-    return ok and tonumber(v) or nil
+    if not ok and keypress and keyrelease then
+        local code = string.byte(key.Name)
+        keypress(code)
+        task.wait(hold or 0.02)
+        keyrelease(code)
+    end
+end
+local function cooldown(attribute, lag)
+    local char = player.Character
+    local ends = char and char:GetAttribute(attribute)
+    return type(ends) == "number" and math.max(0, ends + lag - workspace:GetServerTimeNow()) or 0
+end
+local function clawCooldown()
+    -- Toma cualquier atributo "Z...Cooldown" que no sea el de la espada
+    local char, best = player.Character, 0
+    for name, _ in pairs(char and char:GetAttributes() or {}) do
+        if name ~= "ZSwordCooldown" and name:sub(1, 1) == "Z" and name:find("Cooldown", 1, true) then
+            best = math.max(best, cooldown(name, 0.75))
+        end
+    end
+    return best
+end
+-- alias para el loop de casteo (espera al cooldown de la Z actual)
+local function zCooldown() return clawCooldown() end
+
+local function inSecondSea()
+    if game.PlaceId == 4442272183 then return true end
+    for _, parent in ipairs({ workspace:FindFirstChild("Map") or false, ReplicatedStorage:FindFirstChild("MapStash") or false }) do
+        if parent and parent:FindFirstChild("Dressrosa") then return true end
+    end
+    return false
+end
+local function returnTarget()
+    return CONFIG.ReturnPos or inSecondSea() and CAFE or home
 end
 
-local function Fmt(n)
-    if not n then return "?" end
-    local str = tostring(math.floor(n))
-    return (str:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+-- ===== AIM =====
+local function hookMouse()
+    if genv.__GZMouseHook then return end
+    local module = require(ReplicatedStorage:WaitForChild("Mouse", 10))
+    local lock = setreadonly or function() end
+    local mt = (getrawmetatable or getmetatable)(module)
+    if mt then lock(mt, false) else mt = {} setmetatable(module, mt) end
+    local real = rawget(module, "Hit")
+    local oldIndex, oldNewindex = mt.__index, mt.__newindex
+    mt.__index = function(self, key)
+        if key == "Hit" then
+            local pos = genv.__GZAim and genv.__GZAim()
+            if pos then return CFrame.new(pos) end
+            if real ~= nil then return real end
+        end
+        if type(oldIndex) == "function" then return oldIndex(self, key) end
+        return oldIndex and oldIndex[key]
+    end
+    mt.__newindex = function(self, key, value)
+        if key == "Hit" and (real ~= nil or not oldNewindex) then real = value return end
+        if type(oldNewindex) == "function" then return oldNewindex(self, key, value) end
+        rawset(oldNewindex or self, key, value)
+    end
+    rawset(module, "Hit", nil)
+    lock(mt, true)
+    genv.__GZMouseHook = true
+end
+genv.__GZAim = function()
+    return dropAt or os.clock() < aimUntil and aimSelf or nil
 end
 
-local function Gain(now, base)
-    if not now or not base then return "" end
-    local d = now - base
-    return (d >= 0 and "  (+" or "  (") .. Fmt(d) .. ")"
+-- ===== TELEPORT =====
+local function skillRemotes(hum)
+    local unnamed, any = {}, {}
+    for _, child in ipairs(hum:GetChildren()) do
+        if child:IsA("RemoteFunction") then
+            any[#any + 1] = child
+            if child.Name == "" then unnamed[#unnamed + 1] = child end
+        end
+    end
+    return #unnamed > 0 and unnamed or any
 end
-
-task.spawn(function()
-    while ScreenGui.Parent do
-        pcall(function()
-            local lvl, beli, frag = DataValue("Level"), DataValue("Beli"), DataValue("Fragments")
-            ProgressBase = ProgressBase or { Beli = beli, Frag = frag, Lvl = lvl }
-            local secs = os.time() - ProgressStart
-            ProgressLabel.Text = table.concat({
-                string.format("Sesion: %02d:%02d:%02d", math.floor(secs / 3600), math.floor(secs / 60) % 60, secs % 60),
-                "Script activo: " .. RunningName,
-                "",
-                "Nivel: " .. Fmt(lvl) .. Gain(lvl, ProgressBase.Lvl),
-                "Beli: " .. Fmt(beli) .. Gain(beli, ProgressBase.Beli),
-                "Fragmentos: " .. Fmt(frag) .. Gain(frag, ProgressBase.Frag),
-            }, "\n")
+local function gravityTP(pos)
+    local char, hum = myParts()
+    if not char then return false end
+    if not char:FindFirstChild(GRAVITY) then
+        if not equip(GRAVITY) then return false end
+        task.wait(0.15)
+    end
+    local remotes = skillRemotes(hum)
+    local deadline = os.clock() + 2
+    while #remotes == 0 and os.clock() < deadline do
+        task.wait()
+        remotes = skillRemotes(hum)
+    end
+    local landed, nextCall = false, 0
+    deadline = os.clock() + 2.5
+    while not landed and os.clock() < deadline do
+        local _, _, hrp = myParts()
+        if not hrp then return false end
+        landed = (hrp.Position - pos).Magnitude < 50
+        if not landed then
+            if os.clock() >= nextCall then
+                nextCall = os.clock() + 0.2 + 2 * player:GetNetworkPing()
+                for _, remote in ipairs(remotes) do
+                    task.spawn(pcall, remote.InvokeServer, remote, "F", true, CFrame.new(pos), Vector3.zero, true)
+                end
+            end
+            task.wait()
+        end
+    end
+    pcall(function() hum:UnequipTools() end)
+    if landed then
+        task.spawn(function()
+            for _ = 1, 3 do
+                for _, remote in ipairs(remotes) do task.spawn(pcall, remote.InvokeServer, remote, "F", CFrame.new(pos)) end
+                task.wait(0.2)
+            end
         end)
-        task.wait(2)
     end
-end)
+    return landed
+end
+local function setNoclip(on)
+    if on then
+        local char = player.Character
+        for _, part in ipairs(char and char:GetDescendants() or {}) do
+            if part:IsA("BasePart") and part.CanCollide then
+                collideSaved[part] = true
+                part.CanCollide = false
+            end
+        end
+    else
+        for part in pairs(collideSaved) do part.CanCollide = true end
+        table.clear(collideSaved)
+    end
+end
+local function stopPin()
+    if pinConn then pinConn:Disconnect() pinConn = nil end
+end
+local function releasePin()
+    stopPin()
+    if float then float:Destroy() float = nil end
+    setNoclip(false)
+end
+local function startPin(cf)
+    local _, _, hrp = myParts()
+    if not hrp then return end
+    releasePin()
+    float = Instance.new("BodyVelocity")
+    float.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    float.P = 1e4
+    float.Velocity = Vector3.zero
+    float.Parent = hrp
+    pinConn = RunService.Heartbeat:Connect(function()
+        local _, _, root = myParts()
+        if not root then return end
+        if root ~= hrp then releasePin() return end
+        root.CFrame = cf
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        setNoclip(true)
+    end)
+end
 
--- ==========================================
--- BOTÓN LAUNCH (EJECUTA EL SCRIPT Y QUITA LA GUI)
--- ==========================================
-local LaunchBtn = Instance.new("TextButton")
-LaunchBtn.Size = UDim2.new(1, -24, 0, 40)
-LaunchBtn.Position = UDim2.new(0, 12, 0, 312)
-LaunchBtn.BackgroundColor3 = C.White
-LaunchBtn.Text = "Launch"
-LaunchBtn.TextColor3 = C.DarkText
-LaunchBtn.Font = Enum.Font.GothamBold
-LaunchBtn.TextSize = 14
-LaunchBtn.Parent = ScriptsPage
-Round(LaunchBtn, 10)
+local function inFlight()
+    local tool = findTool(GRAVITY)
+    local flight = tool and tool:FindFirstChild("InFlight")
+    return flight ~= nil and flight.Value
+end
+local function cutHold(hrp, hum)
+    for _, name in ipairs({ "GravityAlignPosition", "GravityAlignOrientation" }) do
+        local align = hrp:FindFirstChild(name)
+        if align and align.Enabled then
+            align.Enabled = false
+            local conn
+            conn = align.AncestryChanged:Connect(function()
+                if align.Parent ~= hrp then conn:Disconnect() align.Enabled = true end
+            end)
+        end
+    end
+    if hum.PlatformStand then hum.PlatformStand = false end
+end
+local function leaveHold(target)
+    local began, seen = os.clock(), false
+    dropAt = target
+    while os.clock() - began < 8 do
+        local char, hum, hrp = myParts()
+        if not char then break end
+        cutHold(hrp, hum)
+        if inFlight() then
+            seen = true
+            if not char:FindFirstChild(GRAVITY) then
+                equip(GRAVITY)
+                task.wait(0.12)
+            end
+            tapKey(Enum.KeyCode.F, 0.05)
+            task.wait(0.1)
+        elseif seen or os.clock() - began > 1 then
+            break
+        else
+            task.wait(0.1)
+        end
+    end
+    dropAt = nil
+end
 
-local launched = false
-LaunchBtn.MouseButton1Click:Connect(function()
-    if launched then return end
-    local chosen = getgenv().LoaderConfig.Scripts[selectedIndex]
-    if not chosen then return end
-    if chosen.InProgress then
-        LaunchBtn.Text = "In progress..."
-        task.wait(1.3)
-        if not launched then LaunchBtn.Text = "Launch" end
+local function teleport(pos, cancelled)
+    local wasPinned, landed = pinConn ~= nil, false
+    for _ = 1, 3 do
+        local _, _, root = myParts()
+        if root and inFlight() then
+            phase, moving = "Leaving F hold", true
+            leaveHold(wasPinned and aimSelf or root.Position)
+            moving = false
+        end
+        phase = nil
+        local asked = os.clock()
+        while myParts() and os.clock() - asked < 10 do
+            if wantBack or cancelled and cancelled() then return false end
+            local casting = running and castAt and os.clock() - castAt < CAST_TIME
+            if fCooldown() <= 0.15 and not casting then break end
+            task.wait()
+        end
+        if not myParts() then break end
+        phase, moving = "Teleporting", true
+        stopPin()
+        landed = gravityTP(pos)
+        if landed then break end
+        if wasPinned then startPin(CFrame.new(aimSelf)) end
+        moving = false
+    end
+    moving = false
+    notify(landed and "Teleport landed" or "Teleport failed")
+    return landed
+end
+local function settle()
+    local _, _, hrp = myParts()
+    if not hrp then return false end
+    aimSelf = hrp.Position
+    startPin(CFrame.new(aimSelf))
+    phase, moving = "Leaving F hold", true
+    leaveHold(aimSelf)
+    return myParts() ~= nil
+end
+local function idle()
+    busy, moving, goingBack, phase = false, false, false, nil
+    refresh()
+    if wantBack then wantBack = false goBack() end
+end
+local function stop()
+    running = false
+    aimUntil = 0
+    refresh()
+end
+local function run(fn)
+    busy = true
+    refresh()
+    task.spawn(function()
+        local ok, err = pcall(fn)
+        if not ok then
+            stop()
+            notify("Error, see console")
+            warn("[Tommy Inf] " .. tostring(err))
+        end
+        idle()
+    end)
+end
+
+local function randomSpot()
+    local pos
+    for _ = 1, 1000 do
+        local angle, radius = math.random() * 2 * math.pi, math.random(120000, 160000)
+        pos = Vector3.new(math.cos(angle) * radius, math.random(60000, 140000), math.sin(angle) * radius)
+        local clear = true
+        for _, old in ipairs(recent) do
+            if (pos - old).Magnitude < CONFIG.SpotGap then clear = false end
+        end
+        if clear then break end
+    end
+    table.insert(recent, 1, pos)
+    recent[4] = nil
+    return pos
+end
+
+function goBack()
+    if busy then
+        wantBack = not goingBack
         return
     end
+    local target = returnTarget()
+    if not target then notify("Turn it on first") return end
+    if not findTool(GRAVITY) then notify("Gravity fruit not found") return end
+    stop()
+    goingBack = true
+    run(function()
+        task.spawn(pcall, player.RequestStreamAroundAsync, player, target)
+        if not teleport(target) then return end
+        releasePin()
+        phase = "Landing"
+        leaveHold(target)
+    end)
+end
+local function changePosition()
+    if busy or not pinConn then return end
+    run(function()
+        if teleport(randomSpot()) then settle() end
+    end)
+end
 
-    launched = true
-    RunningName = chosen.Name
-    LaunchBtn.Text = "Running: " .. chosen.Name
-    LaunchBtn.BackgroundColor3 = C.CardSel
-    LaunchBtn.TextColor3 = C.Gray
+-- ===== CASTING =====
+local function castLoop()
+    local function ready() return myParts() and (pinConn or moving) end
+    while running do
+        while running and (moving or zCooldown() > 0) do
+            if not ready() then stop() return end
+            task.wait()
+        end
+        castAt = nil
+        while running and not moving and not castAt do
+            if not ready() then stop() return end
+            if not findTool(CLAW) then stop() notify("Electric Claw not found") return end
+            if not myParts():FindFirstChild(CLAW) then equip(CLAW) task.wait(0.15) end
+            if moving or not running then break end
+            aimUntil = os.clock() + 3
+            tapKey(Enum.KeyCode.Z)
+            local nextTap = os.clock() + 0.15
+            repeat
+                task.wait()
+                if zCooldown() > 1.5 then castAt = os.clock() end
+            until castAt or os.clock() >= nextTap
+        end
+        while running and castAt and os.clock() - castAt < SETTLE_TIME do task.wait() end
+    end
+end
+local function start()
+    local _, _, hrp = myParts()
+    if not hrp then notify("Spawn first") return end
+    if not findTool(GRAVITY) then notify("Gravity fruit not found") return end
+    if not findTool(CLAW) then notify("Electric Claw not found") return end
+    local ok, err = pcall(hookMouse)
+    if not ok then
+        notify("Executor not supported")
+        warn("[Tommy Inf] " .. tostring(err))
+        return
+    end
+    if not pinConn then home = hrp.Position end
+    running = true
+    run(function()
+        if not pinConn and not (teleport(randomSpot(), function() return not running end) and settle()) then
+            stop()
+            return
+        end
+        equip(CLAW)
+        task.wait(0.15)
+        task.spawn(castLoop)
+    end)
+end
 
-    ShowTab("Progress")
-    if chosen.Action then
-        task.spawn(chosen.Action, "Auto")
+-- ===== GUI =====
+local INK = Color3.fromRGB(17, 19, 23)
+local TEXT = Color3.fromRGB(244, 245, 247)
+local TEXT_DIM = Color3.fromRGB(208, 211, 217)
+local WHITE = Color3.new(1, 1, 1)
+local EMBER = Color3.fromRGB(226, 104, 52)
+local EASE = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local function make(class, parent, props)
+    local inst = Instance.new(class)
+    for key, value in pairs(props) do inst[key] = value end
+    inst.Parent = parent
+    return inst
+end
+local function tween(inst, goal) TweenService:Create(inst, EASE, goal):Play() end
+local function round(inst, radius) make("UICorner", inst, { CornerRadius = UDim.new(0, radius) }) end
+local function fade(...)
+    local keys, a = {}, { ... }
+    for i = 1, #a, 2 do keys[#keys + 1] = NumberSequenceKeypoint.new(a[i], a[i + 1]) end
+    return NumberSequence.new(keys)
+end
+local function glass(inst, radius, sheen)
+    round(inst, radius)
+    local shine = make("Frame", inst, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0 })
+    round(shine, radius)
+    make("UIGradient", shine, { Rotation = 90, Transparency = fade(0, sheen, 0.55, 1, 1, 1) })
+    local rim = make("UIStroke", inst, { Color = WHITE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+    make("UIGradient", rim, { Rotation = 50, Transparency = fade(0, 0.35, 0.4, 0.88, 0.65, 0.88, 1, 0.55) })
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "TommyInfRange"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = player:WaitForChild("PlayerGui") end
+
+local panel = make("Frame", gui, {
+    Size = UDim2.fromOffset(264, 200), Position = UDim2.new(0, 20, 0.4, 0),
+    BackgroundColor3 = INK, BackgroundTransparency = 0.26, BorderSizePixel = 0, Active = true,
+})
+glass(panel, 24, 0.86)
+
+local btn = make("TextButton", panel, { Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, Text = "" })
+local function label(y, height, size, font, color, text)
+    return make("TextLabel", btn, {
+        Position = UDim2.fromOffset(16, y), Size = UDim2.new(1, -112, 0, height), BackgroundTransparency = 1,
+        Font = font, TextSize = size, TextColor3 = color, Text = text, TextXAlignment = Enum.TextXAlignment.Left,
+    })
+end
+label(12, 20, 17, Enum.Font.BuilderSansMedium, TEXT, "Tommy Inf Range")
+local status = label(32, 16, 14, Enum.Font.BuilderSans, TEXT_DIM, "Off")
+
+local minimizeBtn = make("TextButton", panel, {
+    Position = UDim2.new(1, -92, 0, 20), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, Text = "", ZIndex = 2,
+})
+round(make("Frame", minimizeBtn, {
+    Position = UDim2.fromOffset(6, 11), Size = UDim2.fromOffset(12, 2), BackgroundColor3 = TEXT_DIM, BorderSizePixel = 0,
+}), 1)
+
+local switch = make("Frame", btn, {
+    Position = UDim2.new(1, -60, 0, 20), Size = UDim2.fromOffset(44, 24),
+    BackgroundColor3 = WHITE, BackgroundTransparency = 0.82, BorderSizePixel = 0,
+})
+glass(switch, 12, 0.9)
+local knob = make("Frame", switch, {
+    Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = TEXT, BorderSizePixel = 0,
+})
+round(knob, 10)
+
+local track = make("Frame", panel, {
+    Position = UDim2.fromOffset(16, 60), Size = UDim2.new(1, -32, 0, 4),
+    BackgroundColor3 = WHITE, BackgroundTransparency = 0.84, BorderSizePixel = 0,
+})
+round(track, 2)
+local fill = make("Frame", track, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = EMBER, BorderSizePixel = 0 })
+round(fill, 2)
+
+local function positionText(align, color, text)
+    return make("TextLabel", panel, {
+        Position = UDim2.fromOffset(16, 72), Size = UDim2.new(1, -32, 0, 16), BackgroundTransparency = 1,
+        Font = Enum.Font.BuilderSans, TextSize = 13, TextColor3 = color, Text = text, TextXAlignment = align,
+    })
+end
+positionText(Enum.TextXAlignment.Left, TEXT_DIM, "Position")
+local position = positionText(Enum.TextXAlignment.Right, TEXT, "")
+
+local function button(y, text, onClick)
+    local b = make("TextButton", panel, {
+        Position = UDim2.fromOffset(12, y), Size = UDim2.new(1, -24, 0, 40), AutoButtonColor = false,
+        BackgroundColor3 = WHITE, BackgroundTransparency = 0.88, BorderSizePixel = 0,
+        Font = Enum.Font.BuilderSansMedium, TextSize = 15, TextColor3 = TEXT, Text = text,
+    })
+    glass(b, 12, 0.92)
+    connect(b.Activated, onClick)
+    connect(b:GetPropertyChangedSignal("GuiState"), function()
+        local state = b.GuiState
+        tween(b, { BackgroundTransparency = state == Enum.GuiState.Press and 0.72 or state == Enum.GuiState.Hover and 0.8 or 0.88 })
+    end)
+    return b
+end
+local moveBtn = button(100, "Change position", changePosition)
+local backBtn = button(148, "Teleport back", goBack)
+
+local icon = make("TextButton", gui, {
+    Size = UDim2.fromOffset(56, 56), BackgroundColor3 = INK, BackgroundTransparency = 0.26, BorderSizePixel = 0,
+    AutoButtonColor = false, Text = "", Visible = false,
+})
+glass(icon, 18, 0.8)
+local sword = make("Frame", icon, {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(20, 40),
+    BackgroundTransparency = 1, Rotation = 45,
+})
+local swordParts = {}
+local function swordPart(x, y, width, height, radius)
+    local part = make("Frame", sword, {
+        Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(width, height), BackgroundColor3 = TEXT, BorderSizePixel = 0,
+    })
+    round(part, radius)
+    swordParts[#swordParts + 1] = part
+    return part
+end
+make("UIGradient", swordPart(7, 0, 6, 25, 3), { Color = ColorSequence.new(WHITE, Color3.fromRGB(170, 174, 182)) })
+swordPart(2, 26, 16, 4, 2)
+swordPart(8, 31, 4, 9, 2)
+
+local panelScale, iconScale = make("UIScale", panel, {}), make("UIScale", icon, {})
+local function setMinimized(minimized)
+    local from, to = minimized and panel or icon, minimized and icon or panel
+    local scale = minimized and iconScale or panelScale
+    to.Position = from.Position
+    from.Visible, to.Visible = false, true
+    scale.Scale = 0.85
+    tween(scale, { Scale = 1 })
+end
+connect(minimizeBtn.Activated, function() setMinimized(true) end)
+
+function refresh()
+    for _, part in ipairs(swordParts) do tween(part, { BackgroundColor3 = running and EMBER or TEXT }) end
+    tween(switch, { BackgroundColor3 = running and EMBER or WHITE, BackgroundTransparency = running and 0.1 or 0.82 })
+    tween(knob, { Position = UDim2.fromOffset(running and 22 or 2, 2) })
+    backBtn.Text = not CONFIG.ReturnPos and inSecondSea() and "Teleport to cafe" or "Teleport back"
+    backBtn.TextTransparency = busy and 0.45 or 0
+end
+
+local cdFull
+connect(RunService.Heartbeat, function()
+    local text, progress = "Off", 0
+    if os.clock() < noticeUntil then
+        text = notice
+    elseif busy then
+        text = phase or "Getting ready"
+    elseif running then
+        local left = zCooldown()
+        if left <= 0 or (castAt and os.clock() - castAt < SETTLE_TIME) then
+            text, cdFull = "Casting Z (Claw)", nil
+        else
+            cdFull = cdFull or left
+            text, progress = string.format("Z ready in %.1f s", left), math.clamp(1 - left / cdFull, 0, 1)
+        end
+    elseif pinConn then
+        text = "Paused in the air"
+    end
+    status.Text = text
+    local _, _, hrp = myParts()
+    if hrp and not (pinConn and (hrp.Position - aimSelf).Magnitude > 50) then
+        local at = hrp.Position
+        position.Text = string.format("%.0f, %.0f, %.0f", at.X, at.Y, at.Z)
+    end
+    moveBtn.TextTransparency = (busy or not pinConn) and 0.45 or 0
+    fill.Size = UDim2.fromScale(progress, 1)
+    if running and pinConn and not busy then
+        for _, other in ipairs(Players:GetPlayers()) do
+            local root = other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+            if root and (root.Position - aimSelf).Magnitude < CONFIG.EscapeRange then changePosition() break end
+        end
     end
 end)
+
+local function toggle()
+    if running then stop() elseif not busy then start() end
+end
+local function isPress(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+local function dragOrClick(handle, target, onClick)
+    local dragStart, startPos, dragged = nil, nil, false
+    connect(handle.InputBegan, function(input)
+        if isPress(input) then dragStart, startPos, dragged = input.Position, target.Position, false end
+    end)
+    connect(UserInputService.InputChanged, function(input)
+        if not dragStart then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local delta = input.Position - dragStart
+        if delta.Magnitude > 6 then dragged = true end
+        if dragged then
+            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    connect(UserInputService.InputEnded, function(input)
+        if isPress(input) then dragStart = nil end
+    end)
+    connect(handle.Activated, function()
+        if dragged then dragged = false return end
+        onClick()
+    end)
+end
+dragOrClick(btn, panel, toggle)
+dragOrClick(icon, icon, function() setMinimized(false) end)
+connect(player.CharacterAdded, refresh)
+connect(UserInputService.InputBegan, function(input, typing)
+    if not typing and input.KeyCode == CONFIG.MenuKey then setMinimized(panel.Visible) end
+end)
+-- ===== INIT =====
+genv.__GZRepro = function()
+    stop()
+    for _, conn in ipairs(conns) do conn:Disconnect() end
+    gui:Destroy()
+    genv.__GZRepro, genv.__GZAim = nil, nil
+    task.spawn(function()
+        while busy do task.wait() end
+        if pinConn then goBack() end
+    end)
+end
+refresh()
+print(string.format("[Tommy Inf Range] loaded | menu: %s | escape range: %d | spot gap: %d",
+    CONFIG.MenuKey.Name, CONFIG.EscapeRange, CONFIG.SpotGap))
