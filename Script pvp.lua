@@ -91,7 +91,7 @@ _G.G_Language         = _G.G_Language or "中文"
 local Translations = {
     ["中文"] = {},
     ["English"] = {
-        ["人挤人中心"] = "Inf Scrolls PVP by Tommy",
+        ["人挤人中心"] = "CyberOps",
         ["主要功能"] = "Main",
         ["杀戮光环"] = "Aura",
         ["ESP"] = "ESP",
@@ -380,10 +380,10 @@ local WindUI = loadstring(request({
 }).Body)()
 WindUI:SetTheme(_G.G_Theme)
 local Window = WindUI:CreateWindow({
-    Title = "Inf Scrolls PVP by Tommy",
+    Title = "Inf Scrolls Hub by Ryze",
     Icon = "",
-    Author = "By Tommy",
-    Folder = "InfScrollsPVP",
+    Author = "By Ryze",
+    Folder = "WindUI",
     Size = UDim2.fromOffset(580, 460),
     Transparent = true,
     Theme = _G.G_Theme,
@@ -391,7 +391,7 @@ local Window = WindUI:CreateWindow({
     HideSearchBar = false,
     SideBarWidth = 200,
     OpenButton = {
-        Title = "Inf Scrolls PVP",
+        Title = "Inf Scrolls",
         CornerRadius = UDim.new(1, 0),
         StrokeThickness = 3,
         Enabled = true,
@@ -4093,3 +4093,9 @@ CEST2:Toggle({
         SetMammothM1(v)
         SaveConfiguration()
     end
+})
+
+if _G.G_MammothM1 then
+    task.defer(function() SetMammothM1(true) end)
+end
+print("[Inf Scrolls Hub by Ryze] Loaded successfully")
