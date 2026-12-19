@@ -1,5 +1,5 @@
--- Tommy Inf Range + Gravity Insta TP (Electric Claw)
--- Basado en: Message 2 (DH Z Inf Range) + Tommy Inf
+-- Tommy Inf Z Range + Gravity Insta TP (Electric Claw)
+-- Ataque idéntico a Message 2 (DH Z Inf Range)
 
 -- ===== CONFIG =====
 local CONFIG = {
@@ -19,8 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 -- ===== STATE =====
-local GRAVITY = "Gravity-Gravity"
-local CLAW = "Electric Claw"
+local GRAVITY, SWORD = "Gravity-Gravity", "Electric Claw"
 local CAFE = Vector3.new(-342.9, 73.3, 297.4)
 local CAST_TIME, SETTLE_TIME = 1.2, 2
 
@@ -61,6 +60,7 @@ local function findTool(name)
     local char, backpack = player.Character, player:FindFirstChildOfClass("Backpack")
     local exact = char and char:FindFirstChild(name) or backpack and backpack:FindFirstChild(name)
     if exact then return exact end
+    -- matching flexible (por si el nombre tiene espacios distintos)
     local want = name:lower():gsub("%s+", "")
     for _, container in ipairs({ char, backpack }) do
         for _, item in ipairs(container and container:GetChildren() or {}) do
@@ -95,18 +95,18 @@ local function cooldown(attribute, lag)
     local ends = char and char:GetAttribute(attribute)
     return type(ends) == "number" and math.max(0, ends + lag - workspace:GetServerTimeNow()) or 0
 end
-local function clawCooldown()
+-- Cooldown de la Z de Electric Claw: escanea atributos del personaje
+local function zCooldown()
     local char, best = player.Character, 0
     for name, _ in pairs(char and char:GetAttributes() or {}) do
-        if name ~= "ZSwordCooldown" and name:sub(1, 1) == "Z" and name:find("Cooldown", 1, true) then
+        if name ~= "ZSwordCooldown" and name:sub(1, 1) == "Z"
+            and name:find("Cooldown", 1, true) then
             best = math.max(best, cooldown(name, 0.75))
         end
     end
     return best
 end
-local function zCooldown() return clawCooldown() end
 local function fCooldown() return cooldown("FBloxFruitCooldown", 0.6) end
-
 local function inSecondSea()
     if game.PlaceId == 4442272183 then return true end
     for _, parent in ipairs({ workspace:FindFirstChild("Map") or false, ReplicatedStorage:FindFirstChild("MapStash") or false }) do
@@ -387,7 +387,7 @@ local function changePosition()
     end)
 end
 
--- ===== CASTING =====
+-- ===== CASTING (idéntico a Message 2, con Electric Claw) =====
 local function castLoop()
     local function ready() return myParts() and (pinConn or moving) end
     while running do
@@ -398,8 +398,8 @@ local function castLoop()
         castAt = nil
         while running and not moving and not castAt do
             if not ready() then stop() return end
-            if not findTool(CLAW) then stop() notify("Electric Claw not found") return end
-            if not myParts():FindFirstChild(CLAW) then equip(CLAW) task.wait(0.15) end
+            if not findTool(SWORD) then stop() notify("Electric Claw not found") return end
+            if not myParts():FindFirstChild(SWORD) then equip(SWORD) task.wait(0.15) end
             if moving or not running then break end
             aimUntil = os.clock() + 3
             tapKey(Enum.KeyCode.Z)
@@ -416,7 +416,7 @@ local function start()
     local _, _, hrp = myParts()
     if not hrp then notify("Spawn first") return end
     if not findTool(GRAVITY) then notify("Gravity fruit not found") return end
-    if not findTool(CLAW) then notify("Electric Claw not found") return end
+    if not findTool(SWORD) then notify("Electric Claw not found") return end
     local ok, err = pcall(hookMouse)
     if not ok then
         notify("Executor not supported")
@@ -430,7 +430,7 @@ local function start()
             stop()
             return
         end
-        equip(CLAW)
+        equip(SWORD)
         task.wait(0.15)
         task.spawn(castLoop)
     end)
@@ -587,7 +587,7 @@ connect(RunService.Heartbeat, function()
     if os.clock() < noticeUntil then
         text = notice
     elseif busy then
-        text = phase or "Getting ready"
+        text = phase or (fCooldown() > 0 and string.format("Waiting for F, %.1f s", fCooldown())) or "Getting ready"
     elseif running then
         local left = zCooldown()
         if left <= 0 or (castAt and os.clock() - castAt < SETTLE_TIME) then
@@ -661,5 +661,5 @@ genv.__GZRepro = function()
     end)
 end
 refresh()
-print(string.format("[Tommy Inf Range] loaded | menu: %s | escape range: %d | spot gap: %d",
-    CONFIG.MenuKey.Name, CONFIG.EscapeRange, CONFIG.SpotGap))
+print(string.format("[Tommy Inf Range] loaded | weapon: %s | menu: %s | escape range: %d | spot gap: %d",
+    SWORD, CONFIG.MenuKey.Name, CONFIG.EscapeRange, CONFIG.SpotGap))
