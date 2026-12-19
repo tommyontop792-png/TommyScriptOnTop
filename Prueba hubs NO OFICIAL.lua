@@ -96,7 +96,6 @@ local function cooldown(attribute, lag)
     return type(ends) == "number" and math.max(0, ends + lag - workspace:GetServerTimeNow()) or 0
 end
 local function clawCooldown()
-    -- Toma cualquier atributo "Z...Cooldown" que no sea el de la espada
     local char, best = player.Character, 0
     for name, _ in pairs(char and char:GetAttributes() or {}) do
         if name ~= "ZSwordCooldown" and name:sub(1, 1) == "Z" and name:find("Cooldown", 1, true) then
@@ -105,8 +104,8 @@ local function clawCooldown()
     end
     return best
 end
--- alias para el loop de casteo (espera al cooldown de la Z actual)
 local function zCooldown() return clawCooldown() end
+local function fCooldown() return cooldown("FBloxFruitCooldown", 0.6) end
 
 local function inSecondSea()
     if game.PlaceId == 4442272183 then return true end
