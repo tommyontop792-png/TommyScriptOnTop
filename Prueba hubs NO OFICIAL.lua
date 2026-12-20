@@ -1,5 +1,4 @@
--- Tommy Inf Z Range + Gravity Insta TP (Electric Claw)
--- Ataque idéntico a Message 2 (DH Z Inf Range)
+-- DH Z Inf Range (Sin Gravity Insta TP)
 
 -- ===== CONFIG =====
 local CONFIG = {
@@ -19,7 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 
 -- ===== STATE =====
-local GRAVITY, SWORD = "Gravity-Gravity", "Electric Claw"
+local SWORD = "Dragonheart"
 local CAFE = Vector3.new(-342.9, 73.3, 297.4)
 local CAST_TIME, SETTLE_TIME = 1.2, 2
 
@@ -45,7 +44,7 @@ end
 local function connect(signal, fn)
     local conn = signal:Connect(function(...)
         local ok, err = pcall(fn, ...)
-        if not ok then warn("[Tommy Inf] " .. tostring(err)) end
+        if not ok then warn("[DH Z] " .. tostring(err)) end
     end)
     conns[#conns + 1] = conn
     return conn
@@ -58,17 +57,7 @@ local function myParts()
 end
 local function findTool(name)
     local char, backpack = player.Character, player:FindFirstChildOfClass("Backpack")
-    local exact = char and char:FindFirstChild(name) or backpack and backpack:FindFirstChild(name)
-    if exact then return exact end
-    -- matching flexible (por si el nombre tiene espacios distintos)
-    local want = name:lower():gsub("%s+", "")
-    for _, container in ipairs({ char, backpack }) do
-        for _, item in ipairs(container and container:GetChildren() or {}) do
-            if item:IsA("Tool") and item.Name:lower():gsub("%s+", ""):find(want, 1, true) then
-                return item
-            end
-        end
-    end
+    return char and char:FindFirstChild(name) or backpack and backpack:FindFirstChild(name)
 end
 local function equip(name)
     local char, hum = myParts()
@@ -95,18 +84,7 @@ local function cooldown(attribute, lag)
     local ends = char and char:GetAttribute(attribute)
     return type(ends) == "number" and math.max(0, ends + lag - workspace:GetServerTimeNow()) or 0
 end
--- Cooldown de la Z de Electric Claw: escanea atributos del personaje
-local function zCooldown()
-    local char, best = player.Character, 0
-    for name, _ in pairs(char and char:GetAttributes() or {}) do
-        if name ~= "ZSwordCooldown" and name:sub(1, 1) == "Z"
-            and name:find("Cooldown", 1, true) then
-            best = math.max(best, cooldown(name, 0.75))
-        end
-    end
-    return best
-end
-local function fCooldown() return cooldown("FBloxFruitCooldown", 0.6) end
+local function zCooldown() return cooldown("ZSwordCooldown", 0.75) end
 local function inSecondSea()
     if game.PlaceId == 4442272183 then return true end
     for _, parent in ipairs({ workspace:FindFirstChild("Map") or false, ReplicatedStorage:FindFirstChild("MapStash") or false }) do
@@ -149,57 +127,7 @@ genv.__GZAim = function()
     return dropAt or os.clock() < aimUntil and aimSelf or nil
 end
 
--- ===== TELEPORT =====
-local function skillRemotes(hum)
-    local unnamed, any = {}, {}
-    for _, child in ipairs(hum:GetChildren()) do
-        if child:IsA("RemoteFunction") then
-            any[#any + 1] = child
-            if child.Name == "" then unnamed[#unnamed + 1] = child end
-        end
-    end
-    return #unnamed > 0 and unnamed or any
-end
-local function gravityTP(pos)
-    local char, hum = myParts()
-    if not char then return false end
-    if not char:FindFirstChild(GRAVITY) then
-        if not equip(GRAVITY) then return false end
-        task.wait(0.15)
-    end
-    local remotes = skillRemotes(hum)
-    local deadline = os.clock() + 2
-    while #remotes == 0 and os.clock() < deadline do
-        task.wait()
-        remotes = skillRemotes(hum)
-    end
-    local landed, nextCall = false, 0
-    deadline = os.clock() + 2.5
-    while not landed and os.clock() < deadline do
-        local _, _, hrp = myParts()
-        if not hrp then return false end
-        landed = (hrp.Position - pos).Magnitude < 50
-        if not landed then
-            if os.clock() >= nextCall then
-                nextCall = os.clock() + 0.2 + 2 * player:GetNetworkPing()
-                for _, remote in ipairs(remotes) do
-                    task.spawn(pcall, remote.InvokeServer, remote, "F", true, CFrame.new(pos), Vector3.zero, true)
-                end
-            end
-            task.wait()
-        end
-    end
-    pcall(function() hum:UnequipTools() end)
-    if landed then
-        task.spawn(function()
-            for _ = 1, 3 do
-                for _, remote in ipairs(remotes) do task.spawn(pcall, remote.InvokeServer, remote, "F", CFrame.new(pos)) end
-                task.wait(0.2)
-            end
-        end)
-    end
-    return landed
-end
+-- ===== POSITION / PIN =====
 local function setNoclip(on)
     if on then
         local char = player.Character
@@ -242,84 +170,11 @@ local function startPin(cf)
     end)
 end
 
-local function inFlight()
-    local tool = findTool(GRAVITY)
-    local flight = tool and tool:FindFirstChild("InFlight")
-    return flight ~= nil and flight.Value
-end
-local function cutHold(hrp, hum)
-    for _, name in ipairs({ "GravityAlignPosition", "GravityAlignOrientation" }) do
-        local align = hrp:FindFirstChild(name)
-        if align and align.Enabled then
-            align.Enabled = false
-            local conn
-            conn = align.AncestryChanged:Connect(function()
-                if align.Parent ~= hrp then conn:Disconnect() align.Enabled = true end
-            end)
-        end
-    end
-    if hum.PlatformStand then hum.PlatformStand = false end
-end
-local function leaveHold(target)
-    local began, seen = os.clock(), false
-    dropAt = target
-    while os.clock() - began < 8 do
-        local char, hum, hrp = myParts()
-        if not char then break end
-        cutHold(hrp, hum)
-        if inFlight() then
-            seen = true
-            if not char:FindFirstChild(GRAVITY) then
-                equip(GRAVITY)
-                task.wait(0.12)
-            end
-            tapKey(Enum.KeyCode.F, 0.05)
-            task.wait(0.1)
-        elseif seen or os.clock() - began > 1 then
-            break
-        else
-            task.wait(0.1)
-        end
-    end
-    dropAt = nil
-end
-
-local function teleport(pos, cancelled)
-    local wasPinned, landed = pinConn ~= nil, false
-    for _ = 1, 3 do
-        local _, _, root = myParts()
-        if root and inFlight() then
-            phase, moving = "Leaving F hold", true
-            leaveHold(wasPinned and aimSelf or root.Position)
-            moving = false
-        end
-        phase = nil
-        local asked = os.clock()
-        while myParts() and os.clock() - asked < 10 do
-            if wantBack or cancelled and cancelled() then return false end
-            local casting = running and castAt and os.clock() - castAt < CAST_TIME
-            if fCooldown() <= 0.15 and not casting then break end
-            task.wait()
-        end
-        if not myParts() then break end
-        phase, moving = "Teleporting", true
-        stopPin()
-        landed = gravityTP(pos)
-        if landed then break end
-        if wasPinned then startPin(CFrame.new(aimSelf)) end
-        moving = false
-    end
-    moving = false
-    notify(landed and "Teleport landed" or "Teleport failed")
-    return landed
-end
 local function settle()
     local _, _, hrp = myParts()
     if not hrp then return false end
     aimSelf = hrp.Position
     startPin(CFrame.new(aimSelf))
-    phase, moving = "Leaving F hold", true
-    leaveHold(aimSelf)
     return myParts() ~= nil
 end
 local function idle()
@@ -340,26 +195,10 @@ local function run(fn)
         if not ok then
             stop()
             notify("Error, see console")
-            warn("[Tommy Inf] " .. tostring(err))
+            warn("[DH Z] " .. tostring(err))
         end
         idle()
     end)
-end
-
-local function randomSpot()
-    local pos
-    for _ = 1, 1000 do
-        local angle, radius = math.random() * 2 * math.pi, math.random(120000, 160000)
-        pos = Vector3.new(math.cos(angle) * radius, math.random(60000, 140000), math.sin(angle) * radius)
-        local clear = true
-        for _, old in ipairs(recent) do
-            if (pos - old).Magnitude < CONFIG.SpotGap then clear = false end
-        end
-        if clear then break end
-    end
-    table.insert(recent, 1, pos)
-    recent[4] = nil
-    return pos
 end
 
 function goBack()
@@ -367,27 +206,22 @@ function goBack()
         wantBack = not goingBack
         return
     end
-    local target = returnTarget()
-    if not target then notify("Turn it on first") return end
-    if not findTool(GRAVITY) then notify("Gravity fruit not found") return end
     stop()
     goingBack = true
     run(function()
-        task.spawn(pcall, player.RequestStreamAroundAsync, player, target)
-        if not teleport(target) then return end
         releasePin()
-        phase = "Landing"
-        leaveHold(target)
+        notify("Released")
     end)
 end
 local function changePosition()
     if busy or not pinConn then return end
     run(function()
-        if teleport(randomSpot()) then settle() end
+        settle()
+        notify("Position updated")
     end)
 end
 
--- ===== CASTING (idéntico a Message 2, con Electric Claw) =====
+-- ===== CASTING =====
 local function castLoop()
     local function ready() return myParts() and (pinConn or moving) end
     while running do
@@ -398,7 +232,7 @@ local function castLoop()
         castAt = nil
         while running and not moving and not castAt do
             if not ready() then stop() return end
-            if not findTool(SWORD) then stop() notify("Electric Claw not found") return end
+            if not findTool(SWORD) then stop() notify("Dragonheart not found") return end
             if not myParts():FindFirstChild(SWORD) then equip(SWORD) task.wait(0.15) end
             if moving or not running then break end
             aimUntil = os.clock() + 3
@@ -415,18 +249,17 @@ end
 local function start()
     local _, _, hrp = myParts()
     if not hrp then notify("Spawn first") return end
-    if not findTool(GRAVITY) then notify("Gravity fruit not found") return end
-    if not findTool(SWORD) then notify("Electric Claw not found") return end
+    if not findTool(SWORD) then notify("Dragonheart not found") return end
     local ok, err = pcall(hookMouse)
     if not ok then
         notify("Executor not supported")
-        warn("[Tommy Inf] " .. tostring(err))
+        warn("[DH Z] " .. tostring(err))
         return
     end
     if not pinConn then home = hrp.Position end
     running = true
     run(function()
-        if not pinConn and not (teleport(randomSpot(), function() return not running end) and settle()) then
+        if not pinConn and not settle() then
             stop()
             return
         end
@@ -467,7 +300,7 @@ local function glass(inst, radius, sheen)
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "TommyInfRange"
+gui.Name = "DHZInfRange"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
@@ -486,7 +319,7 @@ local function label(y, height, size, font, color, text)
         Font = font, TextSize = size, TextColor3 = color, Text = text, TextXAlignment = Enum.TextXAlignment.Left,
     })
 end
-label(12, 20, 17, Enum.Font.BuilderSansMedium, TEXT, "Tommy Inf Range")
+label(12, 20, 17, Enum.Font.BuilderSansMedium, TEXT, "DH Z Inf Range")
 local status = label(32, 16, 14, Enum.Font.BuilderSans, TEXT_DIM, "Off")
 
 local minimizeBtn = make("TextButton", panel, {
@@ -587,11 +420,11 @@ connect(RunService.Heartbeat, function()
     if os.clock() < noticeUntil then
         text = notice
     elseif busy then
-        text = phase or (fCooldown() > 0 and string.format("Waiting for F, %.1f s", fCooldown())) or "Getting ready"
+        text = phase or "Getting ready"
     elseif running then
         local left = zCooldown()
         if left <= 0 or (castAt and os.clock() - castAt < SETTLE_TIME) then
-            text, cdFull = "Casting Z (Claw)", nil
+            text, cdFull = "Casting Z", nil
         else
             cdFull = cdFull or left
             text, progress = string.format("Z ready in %.1f s", left), math.clamp(1 - left / cdFull, 0, 1)
@@ -607,12 +440,6 @@ connect(RunService.Heartbeat, function()
     end
     moveBtn.TextTransparency = (busy or not pinConn) and 0.45 or 0
     fill.Size = UDim2.fromScale(progress, 1)
-    if running and pinConn and not busy then
-        for _, other in ipairs(Players:GetPlayers()) do
-            local root = other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart")
-            if root and (root.Position - aimSelf).Magnitude < CONFIG.EscapeRange then changePosition() break end
-        end
-    end
 end)
 
 local function toggle()
@@ -649,6 +476,7 @@ connect(player.CharacterAdded, refresh)
 connect(UserInputService.InputBegan, function(input, typing)
     if not typing and input.KeyCode == CONFIG.MenuKey then setMinimized(panel.Visible) end
 end)
+
 -- ===== INIT =====
 genv.__GZRepro = function()
     stop()
@@ -661,5 +489,5 @@ genv.__GZRepro = function()
     end)
 end
 refresh()
-print(string.format("[Tommy Inf Range] loaded | weapon: %s | menu: %s | escape range: %d | spot gap: %d",
-    SWORD, CONFIG.MenuKey.Name, CONFIG.EscapeRange, CONFIG.SpotGap))
+print(string.format("[DH Z Inf Range] loaded | menu: %s | escape range: %d | spot gap: %d",
+    CONFIG.MenuKey.Name, CONFIG.EscapeRange, CONFIG.SpotGap))
